@@ -6258,6 +6258,20 @@ static void udc_dwc3_on_xfer_not_ready_norm(const struct device *const dev,
 	}
 }
 #endif /* CONFIG_UDC_DWC3_OUT_NOTREADY_RETAKE */
+static void udc_dwc3_on_xfer_not_ready_nonctrl(const struct device *const dev,
+					       const uint32_t evt)
+{
+	const struct udc_dwc3_config *const cfg = dev->config;
+	const int epn = FIELD_GET(UDC_DWC3_DEPEVT_EPN_MASK, evt);
+	struct udc_dwc3_ep_data *const ep_data = _EP_DATA_FROM_EPN(cfg, epn);
+
+	if (ep_data->net_buf[ep_data->tail] != NULL ||
+	    udc_buf_peek(&ep_data->cfg) != NULL) {
+		udc_dwc3_depcmd_start_xfer(dev, ep_data);
+	}
+
+	k_work_submit_to_queue(udc_get_work_q(), &ep_data->work);
+}
 
 static void udc_dwc3_on_xfer_done(const struct device *const dev,
 				  struct udc_dwc3_ep_data *const ep_data)
@@ -7290,6 +7304,9 @@ static void udc_dwc3_handle_event(const struct device *const dev, const uint32_t
 	case UDC_DWC3_DEVT_CONNECTDONE:
 		LOG_DBG("DEVT_CONNECTDONE");
 		udc_dwc3_on_connect_done(dev);
+		break;
+	case LISTIFY(30, _NORMAL_EP, (: case), UDC_DWC3_DEPEVT_XFERNOTREADY):
+		udc_dwc3_on_xfer_not_ready_nonctrl(dev, evt);
 		break;
 	case UDC_DWC3_DEVT_ULSTCHNG:
 		udc_dwc3_ulst_n++;
@@ -9501,14 +9518,13 @@ static int udc_dwc3_init(const struct device *const dev)
 
 	/* The USB core was reset, configure it as documented */
 	udc_dwc3_on_soft_reset(dev);
-
 	/* Configure the control OUT endpoint */
 	ret = udc_ep_enable_internal(dev, USB_CONTROL_EP_OUT, USB_EP_TYPE_CONTROL, 512, 0);
 	if (ret != 0) {
 		LOG_ERR("could not enable control OUT ep");
 		return ret;
 	}
-
+	LOG_DBG("Here %d", __LINE__);
 	/* Configure the control IN endpoint */
 	ret = udc_ep_enable_internal(dev, USB_CONTROL_EP_IN, USB_EP_TYPE_CONTROL, 512, 0);
 	if (ret != 0) {
