@@ -4259,7 +4259,20 @@ static void udc_dwc3_ep0_patch_uvc_config(volatile uint8_t *buf, size_t len)
 			continue;
 		}
 
-		buf[i + 5] = 0x00; /* wTotalLength high (clear OR corruption) */
+		/*
+		 * wTotalLength: the header and the class-specific descriptors
+		 * after it. Recomputed, not masked, so it stays right above
+		 * 255 bytes; Windows refuses the camera when it is wrong.
+		 */
+		size_t total = 0;
+
+		for (size_t p = i; p + 2 <= len && buf[p] != 0 &&
+				   (buf[p + 1] == 0x24 || buf[p + 1] == 0x26);
+		     p += buf[p]) {
+			total += buf[p];
+		}
+		buf[i + 4] = total & 0xff;
+		buf[i + 5] = total >> 8;
 		buf[i + 7] = 0x00; /* bmInfo */
 		buf[i + 9] = 0x00; /* bStillCaptureMethod */
 		/* Both UVC functions use OT id 5; keep VS link consistent. */
