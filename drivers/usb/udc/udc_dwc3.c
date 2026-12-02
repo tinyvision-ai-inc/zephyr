@@ -6994,6 +6994,34 @@ static int udc_dwc3_set_address(const struct device *const dev, const uint8_t ad
 	return 0;
 }
 
+/*
+ * SET_SEL (USB 3.2 9.4.12): the host reports the U1/U2 system exit latencies.
+ *
+ * Without this callback udc_set_system_exit_latency() returns -ENOTSUP and
+ * usbd_ch9 STALLs the status stage of every SET_SEL (seen on a Voyager M310P
+ * trace: SET_SEL data ACKed, status STALLed ~11 ms later).
+ *
+ * U1/U2 are intentionally kept off on this core (see udc_dwc3_enable() /
+ * udc_dwc3_disable_u1u2()), so the latencies have no hardware effect here and
+ * UDC_DWC3_DGCMD_EXITLATENCY is deliberately NOT issued. Record the values so
+ * they are available if U1/U2 is ever enabled; at that point program DGCMDPAR
+ * with u1pel/u2pel (clamped to 0 when > 125, per the databook) and issue
+ * UDC_DWC3_DGCMD_EXITLATENCY, as Linux dwc3 does in dwc3_ep0_set_sel_cmpl().
+ */
+static struct usb_system_exit_latency udc_dwc3_sel;
+
+static int udc_dwc3_set_system_exit_latency(const struct device *const dev,
+					    const struct usb_system_exit_latency *const sel)
+{
+	ARG_UNUSED(dev);
+
+	udc_dwc3_sel = *sel;
+	LOG_DBG("SET_SEL u1sel %u u1pel %u u2sel %u u2pel %u (U1/U2 disabled, not programmed)",
+		sel->u1sel, sel->u1pel, sel->u2sel, sel->u2pel);
+
+	return 0;
+}
+
 static enum udc_bus_speed udc_dwc3_device_speed(const struct device *const dev)
 {
 	const mm_reg_t base = DEVICE_MMIO_NAMED_GET(dev, base);
@@ -7218,6 +7246,7 @@ static const struct udc_api udc_dwc3_api = {
 	.disable = udc_dwc3_disable,
 	.shutdown = udc_dwc3_shutdown,
 	.set_address = udc_dwc3_set_address,
+	.set_system_exit_latency = udc_dwc3_set_system_exit_latency,
 	.ep_enable = udc_dwc3_ep_enable,
 	.ep_disable = udc_dwc3_ep_disable,
 	.ep_set_halt = udc_dwc3_ep_set_halt,
