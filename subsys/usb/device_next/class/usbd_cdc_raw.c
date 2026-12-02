@@ -22,6 +22,8 @@
 #include <zephyr/logging/log.h>
 LOG_MODULE_REGISTER(cdc_raw, CONFIG_USBD_CDC_RAW_LOG_LEVEL);
 
+/* 115200 baud, 1 stop bit, no parity, 8 data bits (same default as usbd_cdc_acm) */
+#define CDC_RAW_DEFAULT_LINECODING	{sys_cpu_to_le32(115200), 0, 0, 8}
 #define CDC_ACM_DEFAULT_INT_EP_MPS	16
 #define CDC_ACM_INTERVAL_DEFAULT	10000UL
 #define CDC_ACM_FS_INT_EP_INTERVAL	USB_FS_INT_EP_INTERVAL(10000U)
@@ -69,8 +71,18 @@ struct cdc_raw_data {
 	/* Functions called when a read or write completes */
 	cdc_raw_callback_t *read_callback;
 	cdc_raw_callback_t *write_callback;
-	/* Data Terminal Ready signal */
-	bool line_state;
+	/*
+	 * SetControlLineState bitmap (DTR = bit 0, RTS = bit 1). Must be wide
+	 * enough to hold wValue: as a bool, RTS-only (0x0002) collapsed to 1
+	 * and cdc_raw_is_ready() reported DTR as asserted.
+	 */
+	uint16_t line_state;
+	/*
+	 * Line coding. CDC-RAW has no UART behind it, but the ACM functional
+	 * descriptor advertises bmCapabilities BIT(1) (Set/Get_Line_Coding), so
+	 * the host expects GET_LINE_CODING to return what it last set.
+	 */
+	struct cdc_acm_line_coding line_coding;
 	/* Interface string so Windows can bind the composite function */
 	struct usbd_desc_node *if_str_desc;
 };
@@ -157,7 +169,23 @@ static int usbd_cdc_raw_cth(struct usbd_class_data *const c_data,
 			    const struct usb_setup_packet *const setup,
 			    struct net_buf *const buf)
 {
-	errno  = -ENOTSUP;
+	const struct device *dev = usbd_class_get_private(c_data);
+	struct cdc_raw_data *data = dev->data;
+
+	if (setup->bRequest == GET_LINE_CODING) {
+		if (buf == NULL) {
+			errno = -ENOMEM;
+			return 0;
+		}
+
+		net_buf_add_mem(buf, &data->line_coding,
+				MIN(sizeof(data->line_coding), setup->wLength));
+		return 0;
+	}
+
+	LOG_DBG("bmRequestType 0x%02x bRequest 0x%02x unsupported",
+		setup->bmRequestType, setup->bRequest);
+	errno = -ENOTSUP;
 	return 0;
 }
 
@@ -169,11 +197,30 @@ static int usbd_cdc_raw_ctd(struct usbd_class_data *const c_data,
 	struct cdc_raw_data *data = dev->data;
 
 	switch (setup->bRequest) {
+	case SET_LINE_CODING:
+		if (setup->wLength != sizeof(data->line_coding) || buf == NULL ||
+		    buf->len < sizeof(data->line_coding)) {
+			errno = -ENOTSUP;
+			return 0;
+		}
+
+		/* Stored only so GET_LINE_CODING reads it back; no UART to reconfigure */
+		memcpy(&data->line_coding, buf->data, sizeof(data->line_coding));
+		return 0;
+
 	case SET_CONTROL_LINE_STATE:
-		LOG_DBG("Data Terminal Ready set");
+		LOG_DBG("Control line state 0x%04x", setup->wValue);
 		data->line_state = setup->wValue;
+		return 0;
+
+	default:
 		break;
 	}
+
+	/* bmCapabilities only advertises line coding / control line state */
+	LOG_DBG("bmRequestType 0x%02x bRequest 0x%02x unsupported",
+		setup->bmRequestType, setup->bRequest);
+	errno = -ENOTSUP;
 	return 0;
 }
 
@@ -502,6 +549,7 @@ const static struct usb_desc_header *cdc_acm_ss_desc_##n[] = {			\
 		.hs_desc = cdc_acm_hs_desc_##n,					\
 		.ss_desc = cdc_acm_ss_desc_##n,					\
 		.if_str_desc = &cdc_raw_if_str_desc_##n,			\
+		.line_coding = CDC_RAW_DEFAULT_LINECODING,			\
 	};									\
 										\
 	DEVICE_DT_INST_DEFINE(n, usbd_cdc_raw_preinit, NULL,			\
