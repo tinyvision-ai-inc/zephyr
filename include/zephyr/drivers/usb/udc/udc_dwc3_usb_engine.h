@@ -22,7 +22,12 @@ extern "C" {
 #endif
 
 #define USB_ENGINE_MAGIC		0x5533U
-#define USB_ENGINE_VER			0x0001U
+/* ENG_ID: bits 15:0 magic, bits 31:16 engine version (UsbEngine.Version). */
+#define USB_ENGINE_ID_MAGIC_MASK	0xffffU
+#define USB_ENGINE_ID_VER_SHIFT		16
+#define USB_ENGINE_VER			0x000CU
+/* First version with the per-ring RING_CFG/TRB_CTRL windows at 0x190. */
+#define USB_ENGINE_VER_RINGS		0x0002U
 #define USB_ENGINE_ID_EXPECT		((USB_ENGINE_VER << 16) | USB_ENGINE_MAGIC)
 
 #define USB_ENGINE_BULK_N		3
