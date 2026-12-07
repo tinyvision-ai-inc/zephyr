@@ -5485,12 +5485,13 @@ UDC_DWC3_XIP static void udc_dwc3_lattice_core_cfg(const mm_reg_t base)
 	sys_write32(reg, base + UDC_DWC3_GCTL);
 
 	/*
-	 * Version 1 engines (dual_ov9281 of 2026-09-30) answer the magic but do
-	 * not decode the ring windows at 0x190: a store there is a bus error.
+	 * Version 1 (pre-Spinal) engines answer the magic but do not decode the
+	 * ring windows at 0x190: a store there is a bus error.
 	 */
-	const bool eng_rings = (sys_read32(USB_ENGINE_BASE + USB_ENGINE_ENG_ID) & 0xffffU) ==
-				       USB_ENGINE_MAGIC &&
-			       (sys_read32(USB_ENGINE_BASE + USB_ENGINE_ENG_ID) >> 16) >= 2U;
+	const uint32_t eng_id = sys_read32(USB_ENGINE_BASE + USB_ENGINE_ENG_ID);
+	const bool eng_rings =
+		(eng_id & USB_ENGINE_ID_MAGIC_MASK) == USB_ENGINE_MAGIC &&
+		(eng_id >> USB_ENGINE_ID_VER_SHIFT) >= USB_ENGINE_VER_RINGS;
 
 	if (eng_rings) {
 		sys_write32(in_trb, USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(0));
