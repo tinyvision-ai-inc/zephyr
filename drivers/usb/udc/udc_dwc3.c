@@ -5484,7 +5484,15 @@ UDC_DWC3_XIP static void udc_dwc3_lattice_core_cfg(const mm_reg_t base)
 	reg |= FIELD_PREP(UDC_DWC3_GCTL_PRTCAPDIR_MASK, 2U);
 	sys_write32(reg, base + UDC_DWC3_GCTL);
 
-	if ((sys_read32(USB_ENGINE_BASE + USB_ENGINE_ENG_ID) & 0xffffU) == USB_ENGINE_MAGIC) {
+	/*
+	 * Version 1 engines (dual_ov9281 of 2026-09-30) answer the magic but do
+	 * not decode the ring windows at 0x190: a store there is a bus error.
+	 */
+	const bool eng_rings = (sys_read32(USB_ENGINE_BASE + USB_ENGINE_ENG_ID) & 0xffffU) ==
+				       USB_ENGINE_MAGIC &&
+			       (sys_read32(USB_ENGINE_BASE + USB_ENGINE_ENG_ID) >> 16) >= 2U;
+
+	if (eng_rings) {
 		sys_write32(in_trb, USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(0));
 		sys_write32(in_trb, USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(1));
 	}
@@ -5526,8 +5534,8 @@ UDC_DWC3_XIP static void udc_dwc3_lattice_core_cfg(const mm_reg_t base)
 	       sys_read32(base + UDC_DWC3_GSBUSCFG0),
 	       sys_read32(base + UDC_DWC3_GSBUSCFG1),
 	       sys_read32(base + UDC_DWC3_GCTL),
-	       sys_read32(USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(0)),
-	       sys_read32(USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(1)));
+	       eng_rings ? sys_read32(USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(0)) : 0U,
+	       eng_rings ? sys_read32(USB_ENGINE_BASE + USB_ENGINE_RING_TRB_CTRL(1)) : 0U);
 }
 
 /*
