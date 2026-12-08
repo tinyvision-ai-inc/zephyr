@@ -101,6 +101,10 @@ static int sreq_set_address(struct usbd_context *const uds_ctx)
 		uds_ctx->ch9_data.state = USBD_STATE_DEFAULT;
 	} else {
 		uds_ctx->ch9_data.state = USBD_STATE_ADDRESS;
+		if (setup->wValue != 0) {
+			/* Save for recovery in case USB 3.x Hot Resets */
+			uds_ctx->ch9_data.last_address = (uint8_t)setup->wValue;
+		}
 	}
 
 

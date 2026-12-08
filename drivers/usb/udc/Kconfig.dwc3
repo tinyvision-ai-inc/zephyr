@@ -301,4 +301,11 @@ config UDC_DWC3_SOFTIP_DEBUG_PORT
 	  with withDebugRegisters. A load of a hole there is a bus fault.
 	  Leave n for single_imx219.
 
+config UDC_DWC3_SHELL
+	bool "Debug shell for inspecting DWC3 internals"
+	depends on SHELL
+	help
+	  Enable debug shell commands for debugging DWC3 and USB low-level access, such as
+	  inspecting the list of ongoing transactions.
+
 endif # UDC_DWC3
